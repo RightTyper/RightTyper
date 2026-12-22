@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 def test_issue_22(tmp_path, monkeypatch):
     t = textwrap.dedent("""\
@@ -29,3 +31,27 @@ def test_issue_22(tmp_path, monkeypatch):
     subprocess.run([sys.executable, '-m', 'righttyper', 'run', 't.py'])
 
     assert "def extracted_function(A: list[int]) -> bool" in Path("t.py").read_text()
+
+
+def test_issue_192(tmp_path, monkeypatch):
+    """pkg_resources must be able to resolve files in an instrumented package."""
+    pytest.importorskip("pkg_resources")
+
+    monkeypatch.chdir(tmp_path)
+    package = tmp_path / "mypkg"
+    (package / "templates").mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (package / "templates" / "x.pt").write_text("data")
+    Path("t.py").write_text(textwrap.dedent("""\
+        import pkg_resources
+        import mypkg
+
+        assert type(mypkg.__loader__).__name__ == "RightTyperLoader"
+        assert pkg_resources.resource_exists("mypkg", "templates/x.pt")
+        assert not pkg_resources.resource_exists("mypkg", "templates/missing.pt")
+        assert pkg_resources.resource_filename(
+            "mypkg", "templates/x.pt"
+        ).endswith("templates/x.pt")
+        """))
+
+    subprocess.run([sys.executable, "-m", "righttyper", "run", "t.py"], check=True)
