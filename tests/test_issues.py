@@ -43,15 +43,16 @@ def test_issue_192(tmp_path, monkeypatch):
     (package / "__init__.py").write_text("")
     (package / "templates" / "x.pt").write_text("data")
     Path("t.py").write_text(textwrap.dedent("""\
+        from pathlib import Path
         import pkg_resources
         import mypkg
 
         assert type(mypkg.__loader__).__name__ == "RightTyperLoader"
         assert pkg_resources.resource_exists("mypkg", "templates/x.pt")
         assert not pkg_resources.resource_exists("mypkg", "templates/missing.pt")
-        assert pkg_resources.resource_filename(
+        assert Path(pkg_resources.resource_filename(
             "mypkg", "templates/x.pt"
-        ).endswith("templates/x.pt")
+        )) == Path("mypkg/templates/x.pt").resolve()
         """))
 
     subprocess.run([sys.executable, "-m", "righttyper", "run", "t.py"], check=True)
