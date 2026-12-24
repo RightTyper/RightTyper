@@ -97,6 +97,13 @@ class _PkgResourcesLoader(Loader):
         self.orig_loader.exec_module(module)
         _register_with_pkg_resources()
 
+    def __getattr__(self, name: str):
+        # Expose the rest of the original loader (get_data, get_resource_reader, ...) so
+        # pkgutil.get_data and importlib.resources keep working for pkg_resources itself.
+        if name == "orig_loader":
+            raise AttributeError(name)
+        return getattr(self.orig_loader, name)
+
 
 class RightTyperMetaPathFinder(MetaPathFinder):
     def __init__(self: typing.Self, *, replace_dict: bool) -> None:

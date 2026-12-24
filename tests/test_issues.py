@@ -56,3 +56,21 @@ def test_issue_192(tmp_path, monkeypatch):
         """))
 
     subprocess.run([sys.executable, "-m", "righttyper", "run", "t.py"], check=True)
+
+
+def test_issue_192_pkg_resources_keeps_resource_access(tmp_path, monkeypatch):
+    """Wrapping the pkg_resources loader must not hide the original loader's resource API."""
+    pytest.importorskip("pkg_resources")
+
+    monkeypatch.chdir(tmp_path)
+    Path("t.py").write_text(textwrap.dedent("""\
+        import pkgutil
+        import importlib.resources
+        import pkg_resources
+
+        assert type(pkg_resources.__loader__).__name__ == "_PkgResourcesLoader"
+        assert pkgutil.get_data("pkg_resources", "__init__.py") is not None
+        assert importlib.resources.files("pkg_resources").joinpath("__init__.py").is_file()
+        """))
+
+    subprocess.run([sys.executable, "-m", "righttyper", "run", "t.py"], check=True)
