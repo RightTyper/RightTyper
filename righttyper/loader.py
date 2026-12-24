@@ -68,6 +68,43 @@ class RightTyperLoader(ExecutionLoader):
         exec(self.get_code(self.fullname), module.__dict__)
 
 
+def _register_with_pkg_resources() -> None:
+    """Register RightTyperLoader with pkg_resources, when it is in use.
+
+    pkg_resources dispatches on the loader *type* and its default provider only
+    knows the stdlib file loaders, so any package resolved through it while
+    RightTyper is active would otherwise land on the raising NullProvider.
+    """
+    pkg_resources = sys.modules.get("pkg_resources")
+    if pkg_resources is None or not hasattr(pkg_resources, "register_loader_type"):
+        return
+    pkg_resources.register_loader_type(RightTyperLoader, pkg_resources.DefaultProvider)
+
+
+class _PkgResourcesLoader(Loader):
+    """Delegates loading pkg_resources, then registers RightTyperLoader."""
+
+    def __init__(self, orig_loader: Loader) -> None:
+        self.orig_loader = orig_loader
+
+    def create_module(self, spec):
+        create_module = getattr(self.orig_loader, "create_module", None)
+        if create_module is not None:
+            return create_module(spec)
+        return None
+
+    def exec_module(self, module):
+        self.orig_loader.exec_module(module)
+        _register_with_pkg_resources()
+
+    def __getattr__(self, name: str):
+        # Expose the rest of the original loader (get_data, get_resource_reader, ...) so
+        # pkgutil.get_data and importlib.resources keep working for pkg_resources itself.
+        if name == "orig_loader":
+            raise AttributeError(name)
+        return getattr(self.orig_loader, name)
+
+
 class RightTyperMetaPathFinder(MetaPathFinder):
     def __init__(self: typing.Self, *, replace_dict: bool) -> None:
         self._pylib_paths = {
@@ -94,7 +131,12 @@ class RightTyperMetaPathFinder(MetaPathFinder):
                 # this loader can't help us, try another
                 continue
 
-            if (
+            if fullname == "pkg_resources":
+                # pkg_resources picks its provider by loader type, so let its
+                # import complete first and then register RightTyperLoader.
+                spec.loader = _PkgResourcesLoader(spec.loader)
+
+            elif (
                 spec.origin and
                 spec.origin != 'built-in' and
                 not isinstance(spec.loader, machinery.ExtensionFileLoader) and
@@ -191,6 +233,7 @@ class ImportManager:
 
 
     def __enter__(self) -> typing.Self:
+        _register_with_pkg_resources()
         sys.meta_path.insert(0, self.mpf)
         sys.path_hooks.insert(0, self.peh)
         self.pytest_patcher = pytest_patcher()
